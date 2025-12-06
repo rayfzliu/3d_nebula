@@ -1,0 +1,1202 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D手势控制粒子系统</title>
+    <!-- 引入 Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Three.js CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- 移除了 vision_bundle.js 的 script 标签，改用模块导入 (import) -->
+    <style>
+        /* 确保 body 占满整个视口 */
+        body { margin: 0; overflow: hidden; font-family: 'Inter', sans-serif; }
+        /* 确保 canvas 容器占满可用空间 */
+        #container { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 10; }
+        /* 视频流样式，用于隐藏或辅助 MediaPipe */
+        #webcam {
+            position: absolute;
+            top: 0;
+            left: 0;
+            opacity: 0; /* 隐藏视频流，但保持它在后台运行进行处理 */
+            pointer-events: none;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        /* 覆盖 MediaPipe 默认的 canvas 渲染 */
+        #output_canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            pointer-events: none;
+            display: none; /* 隐藏 MediaPipe 绘图，只使用数据 */
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white">
+
+    <!DOCTYPE html>
+    <html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+        <title>全息粒子星系交互系统 Pro V2</title>
+        
+        <style>
+            @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Rajdhani:wght[400;500;700]&display=swap');
+    
+            body {
+                margin: 0;
+                padding: 0;
+                overflow: hidden;
+                background-color: #050505;
+                font-family: 'Rajdhani', sans-serif;
+                color: #7fffd4;
+                user-select: none;
+                cursor: default;
+            }
+    
+            /* 3D Canvas */
+            #canvas-container {
+                position: absolute;
+                top: 0;
+                left: 0;
+                width: 100%;
+                height: 100%;
+                z-index: 1;
+                background: radial-gradient(circle at center, #0b1016 0%, #000000 100%);
+            }
+    
+            /* Hidden Video */
+            .input_video { display: none; }
+    
+            /* UI Layer */
+            #ui-layer {
+                position: absolute;
+                top: 0;
+                left: 0;
+                width: 100%;
+                height: 100%;
+                z-index: 10;
+                pointer-events: none;
+            }
+    
+            /* Common Panel Style */
+            .hud-panel {
+                position: absolute;
+                background: rgba(8, 12, 16, 0.85);
+                border: 1px solid rgba(127, 255, 212, 0.15);
+                border-left: 3px solid #00ced1;
+                backdrop-filter: blur(12px);
+                -webkit-backdrop-filter: blur(12px);
+                padding: 15px;
+                border-radius: 2px;
+                pointer-events: auto;
+                transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+                box-shadow: 0 4px 30px rgba(0, 0, 0, 0.5);
+            }
+    
+            .hud-panel:hover {
+                border-color: rgba(127, 255, 212, 0.5);
+                box-shadow: 0 0 20px rgba(0, 206, 209, 0.15);
+            }
+    
+            h1 {
+                font-family: 'Orbitron', sans-serif;
+                font-size: 0.9rem;
+                margin: 0 0 12px 0;
+                color: #fff;
+                text-transform: uppercase;
+                letter-spacing: 2px;
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+            }
+    
+            /* Top Left: Hand Visualizer */
+            #visualizer-panel {
+                top: 20px;
+                left: 20px;
+                width: 160px;
+                height: 120px;
+                padding: 10px;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+            }
+    
+            #hand-canvas {
+                width: 100%;
+                height: 100%;
+                opacity: 0.8;
+                border: 1px solid rgba(0, 206, 209, 0.2);
+            }
+    
+            .panel-label {
+                font-size: 0.7rem;
+                color: #00ced1;
+                margin-bottom: 5px;
+                align-self: flex-start;
+                text-transform: uppercase;
+            }
+    
+            /* Top Right: Controls */
+            #controls-panel {
+                top: 20px;
+                right: 20px;
+                width: 280px;
+            }
+            
+            #controls-panel.minimized {
+                height: 40px;
+                overflow: hidden;
+                border-left: 3px solid #ff4500;
+            }
+    
+            .btn-group {
+                display: flex;
+                gap: 5px;
+                margin-bottom: 10px;
+            }
+    
+            .btn {
+                background: rgba(0, 206, 209, 0.05);
+                border: 1px solid rgba(0, 206, 209, 0.3);
+                color: #00ced1;
+                padding: 8px 10px;
+                cursor: pointer;
+                font-family: 'Orbitron', sans-serif;
+                font-size: 0.7rem;
+                transition: all 0.2s;
+                text-transform: uppercase;
+                flex: 1;
+                text-align: center;
+            }
+    
+            .btn:hover { background: rgba(0, 206, 209, 0.2); }
+            .btn.active {
+                background: #00ced1;
+                color: #000;
+                font-weight: bold;
+                box-shadow: 0 0 15px rgba(0, 206, 209, 0.4);
+            }
+    
+            .control-section {
+                margin-top: 15px;
+                padding-top: 10px;
+                border-top: 1px solid rgba(255,255,255,0.1);
+            }
+    
+            /* Slider Styles */
+            .slider-row {
+                margin-bottom: 10px;
+            }
+            .slider-label {
+                display: flex;
+                justify-content: space-between;
+                font-size: 0.75rem;
+                color: #7fffd4;
+                margin-bottom: 3px;
+            }
+            input[type="range"] {
+                -webkit-appearance: none;
+                width: 100%;
+                height: 8px;
+                background: rgba(0, 206, 209, 0.1);
+                outline: none;
+                opacity: 0.7;
+                transition: opacity .2s;
+                border-radius: 4px;
+            }
+            input[type="range"]:hover { opacity: 1; }
+            input[type="range"]::-webkit-slider-thumb {
+                -webkit-appearance: none;
+                appearance: none;
+                width: 15px;
+                height: 15px;
+                border-radius: 50%;
+                background: #00ced1;
+                cursor: pointer;
+                box-shadow: 0 0 5px rgba(0, 206, 209, 0.5);
+            }
+    
+            /* Bottom Left: Guide */
+            #guide-panel {
+                bottom: 20px;
+                left: 20px;
+                width: 280px;
+                max-height: 400px;
+                overflow: hidden;
+                transition: height 0.3s ease;
+            }
+            
+            #guide-panel.minimized {
+                height: 40px;
+                overflow: hidden;
+            }
+    
+            #guide-content {
+                font-size: 0.8rem;
+                line-height: 1.6;
+            }
+            
+            .toggle-btn {
+                background: none;
+                border: none;
+                color: #00ced1;
+                cursor: pointer;
+                font-size: 1.2rem;
+            }
+    
+            .highlight { color: #fff; font-weight: 500; }
+            .icon { width: 16px; display: inline-block; text-align: center; margin-right: 5px; }
+    
+            /* Text Input Area */
+            #text-input-area {
+                display: none;
+                margin-top: 10px;
+            }
+            
+            input[type="text"] {
+                background: rgba(0,0,0,0.3);
+                border: 1px solid #00ced1;
+                color: #fff;
+                padding: 6px;
+                width: 60%;
+                font-family: 'Rajdhani';
+            }
+    
+            /* Color Pickers */
+            .color-row {
+                display: flex;
+                justify-content: space-between;
+                margin-top: 5px;
+            }
+            input[type="color"] {
+                background: none;
+                border: 1px solid rgba(255,255,255,0.2);
+                height: 25px;
+                width: 30%;
+                cursor: pointer;
+                padding: 0;
+            }
+    
+            /* Loader */
+            #loader {
+                position: fixed;
+                top: 0; left: 0; width: 100%; height: 100%;
+                background: #000;
+                z-index: 100;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+            }
+            .spinner {
+                width: 40px; height: 40px;
+                border: 2px solid rgba(0, 206, 209, 0.2);
+                border-top-color: #00ced1;
+                border-radius: 50%;
+                animation: spin 0.8s linear infinite;
+                margin-bottom: 15px;
+            }
+            @keyframes spin { to { transform: rotate(360deg); } }
+    
+        </style>
+    
+        <!-- Libraries -->
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+        <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+        <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+        <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+        <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    </head>
+    <body>
+    
+        <!-- Loader -->
+        <div id="loader">
+            <div class="spinner"></div>
+            <div style="font-family: 'Orbitron'; color: #00ced1; font-size: 0.9rem; letter-spacing: 2px;">SYSTEM INITIALIZING</div>
+        </div>
+    
+        <!-- 3D Layer -->
+        <div id="canvas-container"></div>
+        <video class="input_video"></video>
+    
+        <!-- UI Overlay -->
+        <div id="ui-layer">
+            
+            <!-- Top Left: Visualizer -->
+            <div id="visualizer-panel" class="hud-panel">
+                <div class="panel-label">传感器输入</div>
+                <canvas id="hand-canvas" width="160" height="100"></canvas>
+            </div>
+    
+            <!-- Top Right: Controls -->
+            <div id="controls-panel" class="hud-panel">
+                <h1>
+                    控制台
+                    <button class="toggle-btn" id="toggle-controls">−</button>
+                </h1>
+                
+                <div class="panel-content">
+                    <div class="panel-label">模式选择</div>
+                    <div class="btn-group">
+                        <button class="btn active" id="mode-math">数学</button>
+                        <button class="btn" id="mode-custom">映射</button>
+                        <button class="btn" id="mode-text">文字</button>
+                    </div>
+    
+                    <div id="text-input-area">
+                        <div class="panel-label">输入文字 (EN)</div>
+                        <div style="display:flex; gap:5px;">
+                            <input type="text" id="text-input" value="FUTURE">
+                            <button class="btn" id="btn-submit-text" style="flex:0 0 auto;">确定</button>
+                        </div>
+                    </div>
+    
+                    <div class="control-section">
+                        <div class="panel-label">配置调节</div>
+                        
+                        <div class="slider-row">
+                            <div class="slider-label">
+                                粒子总数: <span id="particle-count-val">70000</span>
+                            </div>
+                            <input type="range" id="particle-count-slider" min="50000" max="125000" step="1000" value="70000">
+                        </div>
+    
+                        <div class="slider-row">
+                            <div class="slider-label">
+                                冲击波强度: <span id="repel-strength-val">50.0</span>
+                            </div>
+                            <input type="range" id="repel-strength-slider" min="10" max="150" step="5" value="50">
+                        </div>
+                        
+                        <div class="slider-row" id="custom-tightness-row" style="display:none;">
+                            <div class="slider-label">
+                                映射紧实度: <span id="custom-tightness-val">0.5</span>
+                            </div>
+                            <input type="range" id="custom-tightness-slider" min="0.1" max="1.0" step="0.1" value="0.5">
+                        </div>
+    
+                    </div>
+    
+                    <div class="control-section">
+                        <div class="panel-label">粒子色谱</div>
+                        <div class="color-row">
+                            <input type="color" id="cp-1" value="#001133">
+                            <input type="color" id="cp-2" value="#00ced1">
+                            <input type="color" id="cp-3" value="#ff00cc">
+                        </div>
+                        <div class="btn-group" style="margin-top:5px;">
+                             <button class="btn" onclick="setPreset('ocean')">深海</button>
+                             <button class="btn" onclick="setPreset('cyber')">赛博</button>
+                             <button class="btn" onclick="setPreset('fire')">星火</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+    
+            <!-- Bottom Left: Guide -->
+            <div id="guide-panel" class="hud-panel">
+                <h1>
+                    交互指令
+                    <button class="toggle-btn" id="toggle-guide">−</button>
+                </h1>
+                <div id="guide-content">
+                    <div style="margin-bottom:8px; color: #00ced1;">[ 通用交互 ]</div>
+                    <p><span class="icon">🖱️</span><span class="highlight">鼠标拖拽:</span> 旋转视角</p>
+                    <p><span class="icon">🖱️</span><span class="highlight">滚轮滑动:</span> 拉近/拉远 (缩放)</p>
+                    <p><span class="icon">🖱️</span><span class="highlight">鼠标点击:</span> 冲击波</p>
+                    
+                    <div style="margin:8px 0; border-top:1px solid rgba(255,255,255,0.1);"></div>
+    
+                    <div style="margin-bottom:8px; color: #00ced1;">[ 手势 - 数学模式 ]</div>
+                    <p><span class="icon">🌌</span><span class="highlight">默认/手分开:</span> 宇宙大爆炸</p>
+                    <p><span class="icon">❤️</span><span class="highlight">指尖相触:</span> 3D 爱心云团</p>
+                    <p><span class="icon">🪐</span><span class="highlight">掌心向上分开:</span> 土星环</p>
+                    <p><span class="icon">🔳</span><span class="highlight">双手握拳分开:</span> 超立方体</p>
+                    <p><span class="icon">☝️</span><span class="highlight">单手一指:</span> 星形线</p>
+                    <p><span class="icon">✊</span><span class="highlight">单手握拳:</span> 黑洞坍缩</p>
+                </div>
+            </div>
+    
+        </div>
+    
+        <script>
+            // --- Configuration & State ---
+            const CONFIG = {
+                particleCount: 70000,
+                MIN_PARTICLE_COUNT: 50000,
+                MAX_PARTICLE_COUNT: 125000,
+                camZ: 60,
+                repelDecay: 0.92,
+                colors: {
+                    ocean: ['#001133', '#00ced1', '#7fffd4'],
+                    cyber: ['#2b0057', '#00ced1', '#ff00cc'],
+                    fire: ['#330000', '#ff4500', '#ffd700']
+                }
+            };
+    
+            const state = {
+                mode: 'MATH', // MATH, CUSTOM, TEXT
+                shape: 'SCATTER', // Internal shape ID
+                pinchScale: 1.0,
+                handDetected: false,
+                mouse: new THREE.Vector2(0, 0),
+                isDragging: false,
+                // Camera control state
+                rotateSpeed: 0.005,
+                zoomSpeed: 5,
+                phi: Math.PI / 2, // Polar angle (0 to PI)
+                theta: 0, // Azimuthal angle (0 to 2*PI)
+                radius: CONFIG.camZ,
+                // Physics
+                repelPos: new THREE.Vector3(9999, 9999, 9999),
+                repelStrength: 50.0, // Default strength, can be adjusted by slider
+                customTightness: 0.5, // Default tightness, adjustable
+            };
+    
+            // --- Global 3D Variables ---
+            let scene, camera, renderer, particles, geometry, material;
+            let currentPos, targetPos; // Dynamically sized arrays
+            
+            // --- Hand Visualizer Context ---
+            const visualizerCtx = document.getElementById('hand-canvas').getContext('2d');
+    
+            // --- 1. Initialization ---
+            function init() {
+                const container = document.getElementById('canvas-container');
+    
+                // Scene
+                scene = new THREE.Scene();
+                scene.fog = new THREE.FogExp2(0x000000, 0.0015);
+    
+                // Camera (Set initial spherical coords)
+                camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+                updateCameraPosition();
+                camera.lookAt(0,0,0);
+    
+                // Renderer
+                renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(window.devicePixelRatio);
+                container.appendChild(renderer.domElement);
+    
+                // Events
+                window.addEventListener('resize', onResize);
+                document.addEventListener('mousedown', onMouseDown);
+                document.addEventListener('mouseup', onMouseUp);
+                document.addEventListener('mousemove', onMouseMove);
+                document.addEventListener('click', onClick);
+                document.addEventListener('wheel', onWheel);
+    
+                // Create Particles (Initial call)
+                recreateParticles(CONFIG.particleCount);
+                
+                // Apply initial UI values
+                document.getElementById('repel-strength-slider').value = state.repelStrength;
+                document.getElementById('repel-strength-val').innerText = state.repelStrength.toFixed(1);
+    
+                // Start Loop
+                animate();
+            }
+    
+            // Recreate all particle data and geometry when count changes
+            function recreateParticles(count) {
+                // Remove old particles if they exist
+                if (particles) {
+                    scene.remove(particles);
+                    geometry.dispose();
+                    material.dispose();
+                }
+    
+                CONFIG.particleCount = count;
+                document.getElementById('particle-count-val').innerText = count.toLocaleString();
+    
+                // Initialize new data arrays
+                currentPos = new Float32Array(count * 3);
+                targetPos = new Float32Array(count * 3);
+                const colors = new Float32Array(count * 3);
+                const sizes = new Float32Array(count);
+    
+                // Initial Scatter and Sizes
+                for (let i = 0; i < count; i++) {
+                    const x = (Math.random() - 0.5) * 200;
+                    const y = (Math.random() - 0.5) * 200;
+                    const z = (Math.random() - 0.5) * 200;
+    
+                    currentPos[i*3] = x; currentPos[i*3+1] = y; currentPos[i*3+2] = z;
+                    targetPos[i*3] = x; targetPos[i*3+1] = y; targetPos[i*3+2] = z;
+                    sizes[i] = 1 + Math.random() * 2; // Slightly larger sizes
+                }
+    
+                geometry = new THREE.BufferGeometry();
+                geometry.setAttribute('position', new THREE.BufferAttribute(currentPos, 3));
+                geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+                geometry.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
+    
+                // Init Colors with current UI values
+                updateColorAttribute(
+                    document.getElementById('cp-1').value,
+                    document.getElementById('cp-2').value,
+                    document.getElementById('cp-3').value,
+                    colors
+                );
+    
+                // Shader Material remains the same
+                material = new THREE.ShaderMaterial({
+                    vertexColors: true,
+                    blending: THREE.AdditiveBlending,
+                    depthTest: false,
+                    transparent: true,
+                    uniforms: {
+                        // Pass current time for animation variety
+                        time: { value: 0.0 } 
+                    },
+                    vertexShader: `
+                        attribute float size;
+                        varying vec3 vColor;
+                        uniform float time;
+                        void main() {
+                            vColor = color;
+                            vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+                            // Scale point size inversely proportional to depth for screen-space consistency
+                            gl_PointSize = size * (600.0 / -mvPosition.z);
+                            gl_Position = projectionMatrix * mvPosition;
+                        }
+                    `,
+                    fragmentShader: `
+                        varying vec3 vColor;
+                        void main() {
+                            // Point is a square, use distance from center for circular shape and glow
+                            float r = distance(gl_PointCoord, vec2(0.5));
+                            if (r > 0.5) discard;
+                            // Soft glow
+                            float alpha = 1.0 - smoothstep(0.0, 0.5, r);
+                            alpha = pow(alpha, 1.8); 
+                            gl_FragColor = vec4(vColor, alpha * 0.9);
+                        }
+                    `
+                });
+    
+                particles = new THREE.Points(geometry, material);
+                scene.add(particles);
+    
+                // Recalculate the shape for the new particle count
+                calculateMathShape();
+            }
+    
+            // --- 2. Color Management ---
+            function updateColorAttribute(c1Hex, c2Hex, c3Hex, buffer = null) {
+                const c1 = new THREE.Color(c1Hex);
+                const c2 = new THREE.Color(c2Hex);
+                const c3 = new THREE.Color(c3Hex);
+                
+                // Use current geometry buffer if not provided
+                const arr = buffer || (geometry ? geometry.attributes.color.array : null);
+                if (!arr) return;
+                
+                for (let i = 0; i < CONFIG.particleCount; i++) {
+                    const ratio = i / CONFIG.particleCount;
+                    let c;
+                    // Linear Interpolation: 0% -> c1, 50% -> c2, 100% -> c3
+                    if (ratio < 0.5) c = c1.clone().lerp(c2, ratio * 2);
+                    else c = c2.clone().lerp(c3, (ratio - 0.5) * 2);
+                    
+                    arr[i*3] = c.r; arr[i*3+1] = c.g; arr[i*3+2] = c.b;
+                }
+                if (!buffer && geometry.attributes.color) geometry.attributes.color.needsUpdate = true;
+            }
+    
+            function setPreset(name) {
+                const p = CONFIG.colors[name];
+                document.getElementById('cp-1').value = p[0];
+                document.getElementById('cp-2').value = p[1];
+                document.getElementById('cp-3').value = p[2];
+                updateColorAttribute(p[0], p[1], p[2]);
+            }
+            
+            // --- 3. Camera Interaction Logic (Manual Orbit Controls) ---
+            function updateCameraPosition() {
+                // Clamp phi (polar angle) to prevent gimbal lock (vertical flipping)
+                state.phi = Math.max(0.1, Math.min(Math.PI - 0.1, state.phi));
+                
+                // Convert spherical to Cartesian
+                const x = state.radius * Math.sin(state.phi) * Math.cos(state.theta);
+                const y = state.radius * Math.cos(state.phi);
+                const z = state.radius * Math.sin(state.phi) * Math.sin(state.theta);
+                
+                camera.position.set(x, y, z);
+                camera.lookAt(0, 0, 0);
+            }
+    
+            function onMouseDown(e) {
+                // Only start drag on left click
+                if (e.button === 0) {
+                    state.isDragging = true;
+                    state.prevMouseX = e.clientX;
+                    state.prevMouseY = e.clientY;
+                    document.body.style.cursor = 'grabbing';
+                }
+            }
+    
+            function onMouseUp(e) {
+                state.isDragging = false;
+                document.body.style.cursor = 'default';
+            }
+    
+            function onMouseMove(e) {
+                // Normalized -1 to 1 for parallax
+                state.mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+                state.mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+                
+                if (state.isDragging) {
+                    const dx = e.clientX - state.prevMouseX;
+                    const dy = e.clientY - state.prevMouseY;
+    
+                    state.theta += dx * state.rotateSpeed;
+                    state.phi += dy * state.rotateSpeed;
+    
+                    updateCameraPosition();
+    
+                    state.prevMouseX = e.clientX;
+                    state.prevMouseY = e.clientY;
+                }
+            }
+            
+            function onWheel(e) {
+                // Zoom: change radius based on deltaY
+                const delta = e.deltaY * 0.05;
+                state.radius += delta;
+    
+                // Clamp zoom distance
+                state.radius = Math.max(10, Math.min(200, state.radius));
+                
+                updateCameraPosition();
+            }
+    
+            function onClick(e) {
+                // Prevent shockwave when dragging/rotating
+                if (state.isDragging) return; 
+    
+                // Calculate 3D position of click roughly at z=0 plane
+                const vec = new THREE.Vector3(state.mouse.x, state.mouse.y, 0.5);
+                vec.unproject(camera);
+                const dir = vec.sub(camera.position).normalize();
+                // Estimate intersection with a plane at the origin (t = -pos.z / dir.z)
+                const distance = -camera.position.z / dir.z; 
+                const pos = camera.position.clone().add(dir.multiplyScalar(distance));
+                
+                state.repelPos.copy(pos);
+                // Set strength from current slider value
+                state.repelStrength = parseFloat(document.getElementById('repel-strength-slider').value); 
+            }
+    
+            // --- 4. Animation & Physics ---
+            function animate() {
+                requestAnimationFrame(animate);
+                
+                if (!geometry || !material) return; // Guard for initialization
+    
+                // Camera Parallax (Only applies when not dragging for manual control)
+                if (!state.isDragging) {
+                    const targetTheta = -state.mouse.x * 0.1;
+                    const targetPhi = Math.PI / 2 + state.mouse.y * 0.1;
+    
+                    // Smoothly interpolate towards parallax target
+                    state.theta = THREE.MathUtils.lerp(state.theta, targetTheta, 0.03);
+                    state.phi = THREE.MathUtils.lerp(state.phi, targetPhi, 0.03);
+                    
+                    // If the camera is already far out, don't apply parallax, or it looks strange
+                    if (state.radius < 100) {
+                        updateCameraPosition();
+                    }
+                }
+                
+                // Update time uniform for shaders (if any, though not strictly needed here)
+                material.uniforms.time.value += 0.01;
+    
+                // Particle Updates
+                const positions = geometry.attributes.position.array;
+                const lerpSpeed = 0.08;
+    
+                for (let i = 0; i < CONFIG.particleCount; i++) {
+                    const idx = i * 3;
+                    let tx = targetPos[idx];
+                    let ty = targetPos[idx+1];
+                    let tz = targetPos[idx+2];
+    
+                    // Pinch Scaling (applies to all modes)
+                    tx *= state.pinchScale;
+                    ty *= state.pinchScale;
+                    tz *= state.pinchScale;
+    
+                    // Move towards target
+                    positions[idx] += (tx - positions[idx]) * lerpSpeed;
+                    positions[idx+1] += (ty - positions[idx+1]) * lerpSpeed;
+                    positions[idx+2] += (tz - positions[idx+2]) * lerpSpeed;
+    
+                    // Repel Physics (Shockwave)
+                    if (state.repelStrength > 0.1) {
+                        const dx = positions[idx] - state.repelPos.x;
+                        const dy = positions[idx+1] - state.repelPos.y;
+                        const dz = positions[idx+2] - state.repelPos.z;
+                        const distSq = dx*dx + dy*dy + dz*dz;
+                        
+                        if (distSq < 2500) { // Radius 50
+                            const dist = Math.sqrt(distSq);
+                            // The influence strength is based on the slider, divided by distance
+                            const force = (state.repelStrength / 1000) / (dist + 0.1); 
+                            
+                            positions[idx] += dx * force * 10.0; // Apply push
+                            positions[idx+1] += dy * force * 10.0;
+                            positions[idx+2] += dz * force * 10.0;
+                        }
+                    }
+                }
+    
+                // Decay Shockwave
+                state.repelStrength *= CONFIG.repelDecay;
+    
+                geometry.attributes.position.needsUpdate = true;
+                
+                // Slow Idle Rotation for SCATTER/COLLAPSE/TEXT modes
+                if (state.shape === 'SCATTER' || state.shape === 'COLLAPSE' || state.mode === 'TEXT') {
+                    particles.rotation.y += 0.002;
+                } else {
+                    // Other shapes are usually more stable
+                    particles.rotation.y += 0.001;
+                }
+    
+                renderer.render(scene, camera);
+            }
+    
+            function onResize() {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            }
+    
+            // --- 5. Shape Generation Logic ---
+            
+            function updateShapes(handData) {
+                if (state.mode === 'TEXT') return;
+    
+                // Hide tightness slider in non-custom modes
+                document.getElementById('custom-tightness-row').style.display = state.mode === 'CUSTOM' ? 'block' : 'none';
+    
+                if (state.mode === 'CUSTOM' && handData) {
+                    generateHandParticles(handData);
+                    return;
+                }
+    
+                // --- MATH Mode Logic ---
+                let newShape = 'SCATTER'; 
+    
+                if (handData && handData.twoHands) {
+                    // Dual Hand Logic
+                    const h1 = handData.hands[0];
+                    const h2 = handData.hands[1];
+                    const f1 = handData.fingerCounts[0];
+                    const f2 = handData.fingerCounts[1];
+                    
+                    // 1. HEART: Index Fingertips close (Landmark 8)
+                    const dX = h1[8].x - h2[8].x;
+                    const dY = h1[8].y - h2[8].y;
+                    const dist = Math.sqrt(dX*dX + dY*dY);
+    
+                    // 2. SATURN (Ring): Palms up (Wrist Y lower than index base Y) AND hands apart
+                    const isPalmUp1 = h1[0].y < h1[5].y;
+                    const isPalmUp2 = h2[0].y < h2[5].y;
+                    const isApart = dist > 0.3; // Normalized distance
+    
+                    // 3. TESSERACT (Hypercube): Both hands are fists (finger count 0) AND hands apart
+                    const isTwoFists = f1 === 0 && f2 === 0;
+    
+                    if (dist < 0.1) {
+                        newShape = 'HEART';
+                    } else if (isTwoFists && isApart) {
+                        newShape = 'TESSERACT';
+                    } else if (isPalmUp1 && isPalmUp2 && isApart) {
+                        newShape = 'SATURN';
+                    } else {
+                        newShape = 'SCATTER'; // Hands apart = Big Bang
+                    }
+    
+                } 
+                else if (handData && handData.hands.length === 1) {
+                    // Single Hand Logic (Unchanged from previous version for consistency)
+                    const fingers = handData.fingerCounts[0];
+                    if (fingers === 0) newShape = 'COLLAPSE';
+                    else if (fingers === 1) newShape = 'ASTROID';
+                    else if (fingers === 2) newShape = 'BEZIER';
+                    else if (fingers === 3) newShape = 'EULER';
+                    else if (fingers === 4) newShape = 'LISSAJOUS';
+                    else if (fingers === 5) newShape = 'SCATTER';
+                } else {
+                    newShape = 'SCATTER';
+                }
+    
+                // Only recalculate if shape changed or if dynamic shape
+                if (state.shape !== newShape) {
+                    state.shape = newShape;
+                    calculateMathShape();
+                } else if (newShape === 'SCATTER' || newShape === 'COLLAPSE') {
+                     // Update scatter/collapse position slightly over time
+                     calculateMathShape();
+                }
+            }
+    
+            function calculateMathShape() {
+                const setP = (i, x, y, z) => {
+                    targetPos[i*3] = x; targetPos[i*3+1] = y; targetPos[i*3+2] = z;
+                };
+    
+                const shape = state.shape;
+    
+                for (let i = 0; i < CONFIG.particleCount; i++) {
+                    const t = (i / CONFIG.particleCount); // Normalized index 0 to 1
+    
+                    if (shape === 'SCATTER') {
+                        const r = 60 + Math.random() * 30;
+                        const theta = Math.random() * Math.PI * 2;
+                        const phi = Math.acos(2 * Math.random() - 1);
+                        setP(i, r * Math.sin(phi) * Math.cos(theta), r * Math.sin(phi) * Math.sin(theta), r * Math.cos(phi));
+                    }
+                    else if (shape === 'COLLAPSE') {
+                        const r = Math.random() * 3; 
+                        const theta = Math.random() * Math.PI * 2;
+                        const phi = Math.acos(2 * Math.random() - 1);
+                        setP(i, r * Math.sin(phi) * Math.cos(theta), r * Math.sin(phi) * Math.sin(theta), r * Math.cos(phi));
+                    }
+                    else if (shape === 'HEART') {
+                        // Denser cloud implementation: random points around a heart shape
+                        const phi = t * Math.PI * 2;
+                        const scale = 2.0;
+                        const jitter = 5;
+    
+                        // Parametric equation for a 2D heart (t=0..2pi)
+                        const X = 16 * Math.pow(Math.sin(phi), 3);
+                        const Y = 13 * Math.cos(phi) - 5 * Math.cos(2*phi) - 2 * Math.cos(3*phi) - Math.cos(4*phi);
+                        
+                        // Add random jitter around the curve to make it a cloud
+                        const jx = (Math.random() - 0.5) * jitter;
+                        const jy = (Math.random() - 0.5) * jitter;
+                        const jz = (Math.random() - 0.5) * jitter; // Thickness
+                        
+                        setP(i, X * scale + jx, Y * scale + jy, jz);
+                    }
+                    else if (shape === 'SATURN') {
+                        const r = 40 + (Math.random() - 0.5) * 5; // Ring radius
+                        const theta = t * Math.PI * 2; 
+                        const height = (Math.random() - 0.5) * 5; // Ring thickness
+                        const jitter = 0.5;
+    
+                        setP(i, r * Math.cos(theta) + (Math.random() - 0.5) * jitter, height, r * Math.sin(theta) + (Math.random() - 0.5) * jitter);
+                    }
+                    else if (shape === 'TESSERACT') {
+                        // Hypercube: 16 vertices, 24 edges. We model the vertices and edges.
+                        const r = 30;
+                        
+                        // 4D coordinates
+                        const w = Math.random() > 0.5 ? 1 : -1;
+                        const x = Math.random() > 0.5 ? 1 : -1;
+                        const y = Math.random() > 0.5 ? 1 : -1;
+                        const z = Math.random() > 0.5 ? 1 : -1;
+    
+                        // Project to 3D using basic perspective projection (w dimension scaled down)
+                        const scale = 0.5;
+                        const jitter = 5;
+                        setP(i, 
+                            r * x * scale + (Math.random() - 0.5) * jitter,
+                            r * y * scale + (Math.random() - 0.5) * jitter,
+                            r * z * scale + r * w * scale * 0.5 + (Math.random() - 0.5) * jitter
+                        );
+    
+                    }
+                    // Single Hand shapes (Astroid, Bezier, Euler, Lissajous) remain the same
+                    else if (shape === 'ASTROID') {
+                        const t_val = t * Math.PI * 20;
+                        const scale = 25;
+                        setP(i, 
+                            scale * Math.pow(Math.cos(t_val), 3), 
+                            scale * Math.pow(Math.sin(t_val), 3), 
+                            scale * Math.sin(t_val*2));
+                    }
+                    else if (shape === 'BEZIER') {
+                        const t_val = (i % 1000)/1000;
+                        const s = 30;
+                        const offset = (Math.floor(i/1000) - 35) * 0.8;
+                        const x = (1-t_val)**3*(-s) + 3*(1-t_val)**2*t_val*(-s/2) + 3*(1-t_val)*t_val**2*(s/2) + t_val**3*(s);
+                        const y = (1-t_val)**3*(-s) + 3*(1-t_val)**2*t_val*(s) + 3*(1-t_val)*t_val**2*(-s) + t_val**3*(s) + offset;
+                        setP(i, x, y, (Math.random()-0.5)*10);
+                    }
+                    else if (shape === 'EULER') {
+                        const t_val = t*60 - 30;
+                        const s = 1.5;
+                        setP(i, s*t_val, s*t_val*t_val*0.05*Math.cos(t_val), s*t_val*t_val*0.05*Math.sin(t_val));
+                    }
+                    else if (shape === 'LISSAJOUS') {
+                        const t_val = i * 0.01;
+                        const s = 25;
+                        setP(i, s*Math.sin(3*t_val), s*Math.sin(2*t_val), s*Math.sin(4*t_val));
+                    }
+                }
+            }
+    
+            // Custom Mode: Map particles to hand skeleton (Cloud implementation)
+            function generateHandParticles(handData) {
+                // Skeleton definition (indices)
+                const connections = [[0,1],[1,2],[2,3],[3,4], [0,5],[5,6],[6,7],[7,8], [5,9],[9,10],[10,11],[11,12], [9,13],[13,14],[14,15],[15,16], [13,17],[17,18],[18,19],[19,20], [0,17]];
+                
+                const hands = handData.hands;
+                // Coordinate mapping (MediaPipe 0..1 to Three.js -50..50)
+                const mapX = (v) => (v - 0.5) * -100; // Flip X
+                const mapY = (v) => (v - 0.5) * -80; // Flip Y
+                const mapZ = (v) => v * -100; // Depth is weird in MP, simplistic scaling
+    
+                // Use tightness slider value (0.1 to 1.0)
+                const jitterScale = 5.0 * (1.1 - state.customTightness); // 0.1 tightness -> max jitter, 1.0 tightness -> min jitter
+    
+                for (let i = 0; i < CONFIG.particleCount; i++) {
+                    // Pick a hand
+                    const handIdx = i % hands.length;
+                    const hand = hands[handIdx];
+    
+                    // Pick a bone
+                    const bone = connections[i % connections.length];
+                    const p1 = hand[bone[0]];
+                    const p2 = hand[bone[1]];
+    
+                    // Random position on bone
+                    const t = Math.random();
+                    
+                    // Add jitter for "energy field" look (Cloud effect)
+                    const jx = (Math.random()-0.5) * jitterScale;
+                    const jy = (Math.random()-0.5) * jitterScale;
+                    const jz = (Math.random()-0.5) * jitterScale;
+    
+                    targetPos[i*3] = mapX(p1.x + (p2.x - p1.x)*t) + jx;
+                    targetPos[i*3+1] = mapY(p1.y + (p2.y - p1.y)*t) + jy;
+                    targetPos[i*3+2] = mapZ(p1.z + (p2.z - p1.z)*t) + jz;
+                }
+            }
+            
+            // Text Mode Generator (Unchanged)
+            function generateText(txt) {
+                const cvs = document.createElement('canvas');
+                const c = cvs.getContext('2d');
+                cvs.width = 300; cvs.height = 150;
+                c.fillStyle = '#000'; c.fillRect(0,0,300,150);
+                c.fillStyle = '#fff'; c.font = 'bold 80px Arial';
+                c.textAlign = 'center'; c.textBaseline = 'middle';
+                c.fillText(txt, 150, 75);
+                
+                const data = c.getImageData(0,0,300,150).data;
+                const valid = [];
+                for(let y=0; y<150; y+=2) {
+                    for(let x=0; x<300; x+=2) {
+                        if(data[(y*300+x)*4] > 100) valid.push({x:x-150, y:-(y-75)});
+                    }
+                }
+                
+                if(valid.length === 0) return;
+                
+                for(let i=0; i<CONFIG.particleCount; i++) {
+                    const p = valid[i % valid.length];
+                    const scale = 0.5;
+                    const zDepth = 10;
+                    targetPos[i*3] = p.x * scale + (Math.random()-0.5);
+                    targetPos[i*3+1] = p.y * scale + (Math.random()-0.5);
+                    targetPos[i*3+2] = (Math.random()-0.5) * zDepth;
+                }
+            }
+    
+    
+            // --- 6. MediaPipe Integration ---
+            const videoElement = document.getElementsByClassName('input_video')[0];
+            
+            function onResults(results) {
+                document.getElementById('loader').style.display = 'none';
+                
+                // Draw Mini Visualizer
+                visualizerCtx.save();
+                visualizerCtx.clearRect(0, 0, 160, 100);
+                visualizerCtx.drawImage(results.image, 0, 0, 160, 100);
+                if (results.multiHandLandmarks) {
+                    for (const landmarks of results.multiHandLandmarks) {
+                        drawConnectors(visualizerCtx, landmarks, HAND_CONNECTIONS, {color: '#00ced1', lineWidth: 2});
+                        drawLandmarks(visualizerCtx, landmarks, {color: '#ffffff', radius: 2});
+                    }
+                }
+                visualizerCtx.restore();
+    
+                // Process Data for 3D
+                const landmarks = results.multiHandLandmarks;
+                if (!landmarks || landmarks.length === 0) {
+                    state.handDetected = false;
+                    if (state.mode === 'CUSTOM') updateShapes(null); 
+                    return;
+                }
+    
+                state.handDetected = true;
+    
+                // Analyze Hands
+                const handData = { hands: landmarks, twoHands: landmarks.length === 2, fingerCounts: [] };
+                let maxPinch = 0;
+    
+                landmarks.forEach(hand => {
+                    // Count Fingers (Simplified Y check for index-pinky, X check for thumb)
+                    let count = 0;
+                    const tips = [8,12,16,20];
+                    const pips = [6,10,14,18];
+                    tips.forEach((t, i) => { if(hand[t].y < hand[pips[i]].y) count++; });
+                    // Thumb Check
+                    const thumbTipX = hand[4].x;
+                    const indexPipX = hand[5].x;
+                    // Simple rule: if thumb tip is far left/right of index base
+                    if(Math.abs(thumbTipX - indexPipX) > 0.1) count++; 
+                    handData.fingerCounts.push(count);
+    
+                    // Check Pinch (Thumb-Index)
+                    const dx = hand[4].x - hand[8].x;
+                    const dy = hand[4].y - hand[8].y;
+                    const dist = Math.sqrt(dx*dx + dy*dy);
+                    // Map 0.02(close) -> 0.2(open) to Scale
+                    const pinch = Math.max(0, Math.min(1, (dist - 0.02) * 6));
+                    if(pinch > maxPinch) maxPinch = pinch;
+                });
+                
+                // Update Pinch Scale (Smooth)
+                state.pinchScale = 0.5 + maxPinch * 1.5;
+    
+                // Send Data to Shape Logic
+                updateShapes(handData);
+            }
+    
+            const hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+            hands.setOptions({
+                maxNumHands: 2,
+                modelComplexity: 1,
+                minDetectionConfidence: 0.6,
+                minTrackingConfidence: 0.6
+            });
+            hands.onResults(onResults);
+    
+            const cameraUtils = new Camera(videoElement, {
+                onFrame: async () => { await hands.send({image: videoElement}); },
+                width: 640, height: 480
+            });
+            cameraUtils.start();
+    
+    
+            // --- 7. UI Logic ---
+            const btnMath = document.getElementById('mode-math');
+            const btnCustom = document.getElementById('mode-custom');
+            const btnText = document.getElementById('mode-text');
+            const textArea = document.getElementById('text-input-area');
+            const customTightnessRow = document.getElementById('custom-tightness-row');
+            
+            function setMode(m) {
+                state.mode = m;
+                btnMath.className = m === 'MATH' ? 'btn active' : 'btn';
+                btnCustom.className = m === 'CUSTOM' ? 'btn active' : 'btn';
+                btnText.className = m === 'TEXT' ? 'btn active' : 'btn';
+                
+                textArea.style.display = m === 'TEXT' ? 'block' : 'none';
+                customTightnessRow.style.display = m === 'CUSTOM' ? 'block' : 'none';
+                
+                if (m === 'MATH') state.shape = 'SCATTER'; // Reset
+                if (m === 'TEXT') generateText(document.getElementById('text-input').value);
+            }
+    
+            btnMath.onclick = () => setMode('MATH');
+            btnCustom.onclick = () => setMode('CUSTOM');
+            btnText.onclick = () => setMode('TEXT');
+    
+            document.getElementById('btn-submit-text').onclick = () => {
+                if(state.mode === 'TEXT') generateText(document.getElementById('text-input').value);
+            };
+            
+            // --- Sliders ---
+            const particleCountSlider = document.getElementById('particle-count-slider');
+            particleCountSlider.addEventListener('input', (e) => {
+                const count = parseInt(e.target.value);
+                // This is the expensive operation, only do it when needed
+                if (count !== CONFIG.particleCount) {
+                    recreateParticles(count);
+                    // Also update the shape in case it was a complex one that needs recalculation
+                    if (state.mode !== 'CUSTOM' && state.mode !== 'TEXT') {
+                        calculateMathShape();
+                    }
+                }
+            });
+    
+            const repelStrengthSlider = document.getElementById('repel-strength-slider');
+            repelStrengthSlider.addEventListener('input', (e) => {
+                const val = parseFloat(e.target.value);
+                document.getElementById('repel-strength-val').innerText = val.toFixed(1);
+            });
+    
+            const customTightnessSlider = document.getElementById('custom-tightness-slider');
+            customTightnessSlider.addEventListener('input', (e) => {
+                const val = parseFloat(e.target.value);
+                state.customTightness = val;
+                document.getElementById('custom-tightness-val').innerText = val.toFixed(1);
+            });
+    
+            // --- Toggle Panels ---
+            // Toggle Guide (Bottom Left)
+            const guidePanel = document.getElementById('guide-panel');
+            document.getElementById('toggle-guide').onclick = function() {
+                guidePanel.classList.toggle('minimized');
+                this.innerText = guidePanel.classList.contains('minimized') ? '+' : '−';
+            };
+    
+            // Toggle Controls (Top Right)
+            const controlsPanel = document.getElementById('controls-panel');
+            document.getElementById('toggle-controls').onclick = function() {
+                controlsPanel.classList.toggle('minimized');
+                this.innerText = controlsPanel.classList.contains('minimized') ? '+' : '−';
+                // Adjust border for visual cue when minimized
+                controlsPanel.style.borderLeftColor = controlsPanel.classList.contains('minimized') ? '#ff4500' : '#00ced1';
+            };
+    
+    
+            // --- Color Pickers ---
+            const cpIds = ['cp-1', 'cp-2', 'cp-3'];
+            cpIds.forEach(id => {
+                document.getElementById(id).addEventListener('input', () => {
+                    updateColorAttribute(
+                        document.getElementById('cp-1').value,
+                        document.getElementById('cp-2').value,
+                        document.getElementById('cp-3').value
+                    );
+                });
+            });
+    
+            // Init App
+            window.onload = function() {
+                init();
+            }
+        </script>
+    </body>
+    </html>
+
+
+        // =================================================================================
+        // 主程序入口
+        // =================================================================================
+    
+        window.onload = function () {
+            initThree();
+            animate();
+            createHandLandmarker();
+        }
+    
+    </script>
+</body>
+</html>
